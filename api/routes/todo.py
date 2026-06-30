@@ -1,33 +1,72 @@
-from fastapi import APIRouter,HTTPException,status,Response
-from api.models.todo import Todo
-from api.schemas.todo import GetTodo,PostTodo,PutTodo
+from typing import Optional
 
-todo_router=APIRouter(prefix="/api",tags=["Todo"])
+from fastapi import APIRouter, HTTPException, Query, Response, status
+
+from api.models.todo import Todo
+from api.schemas.todo import GetTodo, PostTodo, PutTodo
+
+
+todo_router = APIRouter(prefix="/api", tags=["Todo"])
+
 
 @todo_router.get("/")
-async def all_todos():
-    data=Todo.all()
-    return await GetTodo.from_queryset(data)
+async def all_todos(
+    search: Optional[str] = Query(None),
+    done: Optional[bool] = Query(None),
+    skip: int = 0,
+    limit: int = 10
+):
+    query = Todo.all()
+
+    # Search by task name
+    if search:
+        query = query.filter(task__icontains=search)
+
+    # Filter by completed status
+    if done is not None:
+        query = query.filter(done=done)
+
+    # Pagination
+    query = query.offset(skip).limit(limit)
+
+    return await GetTodo.from_queryset(query)
+
 
 @todo_router.post("/")
-async def post_todo(body:PostTodo):
-    row=await Todo.create(**body.dict(exclude_unset=True))
+async def post_todo(body: PostTodo):
+    row = await Todo.create(**body.dict(exclude_unset=True))
     return await GetTodo.from_tortoise_orm(row)
 
+
 @todo_router.put("/{key}")
-async def update_todo(key:int,body:PutTodo):
-    data=body.dict(exclude_unset=True)
-    exists=await Todo.filter(id=key).exists()
+async def update_todo(key: int, body: PutTodo):
+    data = body.dict(exclude_unset=True)
+
+    exists = await Todo.filter(id=key).exists()
+
     if not exists:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="todo not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Todo not found"
+        )
+
     await Todo.filter(id=key).update(**data)
 
-    return await GetTodo.from_queryset_single(Todo.get(id=key))
+    return await GetTodo.from_queryset_single(
+        Todo.get(id=key)
+    )
+
 
 @todo_router.delete("/{key}")
-async def delete_todo(key:int):
-    exists=await Todo.filter(id=key).exists()
+async def delete_todo(key: int):
+    exists = await Todo.filter(id=key).exists()
+
     if not exists:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="todo not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Todo not found"
+        )
+
     await Todo.filter(id=key).delete()
+
     return Response(status_code=204)
